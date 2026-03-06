@@ -35,6 +35,7 @@ mod lint_cmd;
 mod local_llm;
 mod log_cmd;
 mod ls;
+mod mvn_cmd;
 mod mypy_cmd;
 mod next_cmd;
 mod npm_cmd;
@@ -692,6 +693,12 @@ enum Commands {
         command: GtCommands,
     },
 
+    /// Maven commands with compact output
+    Mvn {
+        #[command(subcommand)]
+        command: MvnCommands,
+    },
+
     /// golangci-lint with compact output
     #[command(name = "golangci-lint")]
     GolangciLint {
@@ -1073,6 +1080,57 @@ enum GoCommands {
         args: Vec<String>,
     },
     /// Passthrough: runs any unsupported go subcommand directly
+    #[command(external_subcommand)]
+    Other(Vec<OsString>),
+}
+
+#[derive(Subcommand)]
+enum MvnCommands {
+    /// Compile sources with compact output (errors + warnings only)
+    Compile {
+        /// Additional mvn compile arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Run tests with compact output (failures only)
+    Test {
+        /// Additional mvn test arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Package with compact output (artifact + test summary)
+    Package {
+        /// Additional mvn package arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Clean with compact output (single confirmation line)
+    Clean {
+        /// Additional mvn clean arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Integration tests with compact output (failures only)
+    #[command(name = "integration-test")]
+    IntegrationTest {
+        /// Additional mvn integration-test arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Install with compact output (artifact + test summary + install path)
+    Install {
+        /// Additional mvn install arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Dependency tree with compact output (strip [INFO] prefixes, compact coordinates)
+    #[command(name = "dependency:tree")]
+    DependencyTree {
+        /// Additional mvn dependency:tree arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Passthrough: runs any unsupported mvn subcommand directly
     #[command(external_subcommand)]
     Other(Vec<OsString>),
 }
@@ -2087,6 +2145,33 @@ fn main() -> Result<()> {
             }
         },
 
+        Commands::Mvn { command } => match command {
+            MvnCommands::Compile { args } => {
+                mvn_cmd::run_compile(&args, cli.verbose)?;
+            }
+            MvnCommands::Test { args } => {
+                mvn_cmd::run_test(&args, cli.verbose)?;
+            }
+            MvnCommands::Package { args } => {
+                mvn_cmd::run_package(&args, cli.verbose)?;
+            }
+            MvnCommands::Clean { args } => {
+                mvn_cmd::run_clean(&args, cli.verbose)?;
+            }
+            MvnCommands::IntegrationTest { args } => {
+                mvn_cmd::run_integration_test(&args, cli.verbose)?;
+            }
+            MvnCommands::Install { args } => {
+                mvn_cmd::run_install(&args, cli.verbose)?;
+            }
+            MvnCommands::DependencyTree { args } => {
+                mvn_cmd::run_dependency_tree(&args, cli.verbose)?;
+            }
+            MvnCommands::Other(args) => {
+                mvn_cmd::run_other(&args, cli.verbose)?;
+            }
+        },
+
         Commands::GolangciLint { args } => {
             golangci_cmd::run(&args, cli.verbose)?;
         }
@@ -2308,6 +2393,7 @@ fn is_operational_command(cmd: &Commands) -> bool {
             | Commands::Rspec { .. }
             | Commands::Pip { .. }
             | Commands::Go { .. }
+            | Commands::Mvn { .. }
             | Commands::GolangciLint { .. }
             | Commands::Gt { .. }
     )
