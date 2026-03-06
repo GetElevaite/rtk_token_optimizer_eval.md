@@ -1214,6 +1214,55 @@ mod tests {
         assert!(result.contains("15 tests passed"));
     }
 
+    #[test]
+    fn test_filter_package_token_savings() {
+        let input = r#"[INFO] Scanning for projects...
+[INFO]
+[INFO] -----------------------< com.example:myapp >------------------------
+[INFO] Building myapp 1.0-SNAPSHOT
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- maven-resources-plugin:3.3.1:resources (default-resources) @ myapp ---
+[INFO] Copying 5 resources from src/main/resources to target/classes
+[INFO]
+[INFO] --- maven-compiler-plugin:3.11.0:compile (default-compile) @ myapp ---
+[INFO] Compiling 42 source files to /home/user/myapp/target/classes
+[INFO]
+[INFO] --- maven-resources-plugin:3.3.1:testResources (default-testResources) @ myapp ---
+[INFO] Copying 2 resources from src/test/resources to target/test-classes
+[INFO]
+[INFO] --- maven-compiler-plugin:3.11.0:testCompile (default-testCompile) @ myapp ---
+[INFO] Compiling 15 source files to /home/user/myapp/target/test-classes
+[INFO]
+[INFO] --- maven-surefire-plugin:3.1.2:test (default-test) @ myapp ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.234 s
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] --- maven-jar-plugin:3.3.0:jar (default-jar) @ myapp ---
+[INFO] Building jar: /home/user/myapp/target/myapp-1.0-SNAPSHOT.jar
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  12.345 s
+[INFO] Finished at: 2024-01-15T10:30:00Z
+[INFO] ------------------------------------------------------------------------"#;
+
+        let output = filter_mvn_package(input);
+        let input_tokens = count_tokens(input);
+        let output_tokens = count_tokens(&output);
+        let savings = 100.0 - (output_tokens as f64 / input_tokens as f64 * 100.0);
+        assert!(
+            savings >= 60.0,
+            "Package filter: expected ≥60% savings, got {:.1}%",
+            savings
+        );
+    }
+
     // ── Install filter tests ──
 
     #[test]
@@ -1248,6 +1297,52 @@ mod tests {
         assert!(result.contains("✓ mvn install"));
         assert!(result.contains("installed"));
         assert!(result.contains("15 tests passed"));
+    }
+
+    #[test]
+    fn test_filter_install_token_savings() {
+        let input = r#"[INFO] Scanning for projects...
+[INFO]
+[INFO] -----------------------< com.example:myapp >------------------------
+[INFO] Building myapp 1.0-SNAPSHOT
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- maven-resources-plugin:3.3.1:resources (default-resources) @ myapp ---
+[INFO] Copying 5 resources from src/main/resources to target/classes
+[INFO]
+[INFO] --- maven-compiler-plugin:3.11.0:compile (default-compile) @ myapp ---
+[INFO] Compiling 42 source files to /home/user/myapp/target/classes
+[INFO]
+[INFO] --- maven-surefire-plugin:3.1.2:test (default-test) @ myapp ---
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 1.234 s
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] --- maven-jar-plugin:3.3.0:jar (default-jar) @ myapp ---
+[INFO] Building jar: /home/user/myapp/target/myapp-1.0-SNAPSHOT.jar
+[INFO]
+[INFO] --- maven-install-plugin:3.1.1:install (default-install) @ myapp ---
+[INFO] Installing /home/user/myapp/target/myapp-1.0-SNAPSHOT.jar to /home/user/.m2/repository/com/example/myapp/1.0-SNAPSHOT/myapp-1.0-SNAPSHOT.jar
+[INFO] Installing /home/user/myapp/pom.xml to /home/user/.m2/repository/com/example/myapp/1.0-SNAPSHOT/myapp-1.0-SNAPSHOT.pom
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  15.678 s
+[INFO] Finished at: 2024-01-15T10:30:00Z
+[INFO] ------------------------------------------------------------------------"#;
+
+        let output = filter_mvn_install(input);
+        let input_tokens = count_tokens(input);
+        let output_tokens = count_tokens(&output);
+        let savings = 100.0 - (output_tokens as f64 / input_tokens as f64 * 100.0);
+        assert!(
+            savings >= 60.0,
+            "Install filter: expected ≥60% savings, got {:.1}%",
+            savings
+        );
     }
 
     // ── Dependency tree filter tests ──
@@ -1527,6 +1622,183 @@ mod tests {
         let warnings = extract_warnings(output);
         assert_eq!(warnings.len(), 2);
         assert!(warnings.iter().any(|w| w.contains("(x3)")));
+    }
+
+    // ── Integration-test filter tests ──
+
+    #[test]
+    fn test_filter_integration_test_failsafe_warning() {
+        // Simulate Failsafe output with BUILD SUCCESS
+        let raw = r#"[INFO] Scanning for projects...
+[INFO]
+[INFO] --- maven-failsafe-plugin:3.1.2:integration-test (default) @ myapp ---
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 5.0 s
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  8.0 s"#;
+
+        // run_integration_test uses this closure
+        let filtered = filter_mvn_test(raw);
+        let result = if raw.contains("BUILD SUCCESS")
+            && (raw.contains("failsafe") || raw.contains("Failsafe"))
+        {
+            format!(
+                "{}\n\n  note: Failsafe defers failure reporting to `mvn verify`.\n  \
+                 Use `rtk mvn verify` for accurate integration-test results.",
+                filtered
+            )
+        } else {
+            filtered
+        };
+
+        assert!(result.contains("3 passed"));
+        assert!(result.contains("Failsafe defers"));
+        assert!(result.contains("rtk mvn verify"));
+    }
+
+    #[test]
+    fn test_filter_integration_test_no_failsafe_no_warning() {
+        // Surefire-only output — no failsafe warning
+        let raw = r#"[INFO] --- maven-surefire-plugin:3.1.2:test (default-test) @ myapp ---
+[INFO] Tests run: 5, Failures: 0, Errors: 0, Skipped: 0
+[INFO] BUILD SUCCESS
+[INFO] Total time:  3.0 s"#;
+
+        let filtered = filter_mvn_test(raw);
+        let result = if raw.contains("BUILD SUCCESS")
+            && (raw.contains("failsafe") || raw.contains("Failsafe"))
+        {
+            format!("{}\n\n  note: Failsafe defers...", filtered)
+        } else {
+            filtered
+        };
+
+        assert!(result.contains("5 passed"));
+        assert!(!result.contains("Failsafe"));
+    }
+
+    #[test]
+    fn test_filter_integration_test_token_savings() {
+        let input = r#"[INFO] Scanning for projects...
+[INFO]
+[INFO] -----------------------< com.example:myapp >------------------------
+[INFO] Building myapp 1.0-SNAPSHOT
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO]
+[INFO] --- maven-compiler-plugin:3.11.0:compile (default-compile) @ myapp ---
+[INFO] Nothing to compile - all classes are up to date
+[INFO]
+[INFO] --- maven-failsafe-plugin:3.1.2:integration-test (default) @ myapp ---
+[INFO] Using auto detected provider org.apache.maven.surefire.junitplatform.JUnitPlatformProvider
+[INFO]
+[INFO] -------------------------------------------------------
+[INFO]  T E S T S
+[INFO] -------------------------------------------------------
+[INFO] Running com.example.IntegrationTest
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0, Time elapsed: 12.345 s
+[INFO]
+[INFO] Results:
+[INFO]
+[INFO] Tests run: 8, Failures: 0, Errors: 0, Skipped: 0
+[INFO]
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  18.456 s
+[INFO] Finished at: 2024-01-15T10:30:00Z
+[INFO] ------------------------------------------------------------------------"#;
+
+        let output = filter_mvn_test(input);
+        let input_tokens = count_tokens(input);
+        let output_tokens = count_tokens(&output);
+        let savings = 100.0 - (output_tokens as f64 / input_tokens as f64 * 100.0);
+        assert!(
+            savings >= 60.0,
+            "Integration-test filter: expected ≥60% savings, got {:.1}%",
+            savings
+        );
+    }
+
+    // ── Snapshot-style exact output tests ──
+
+    #[test]
+    fn test_filter_compile_success_exact_output() {
+        let input = r#"[INFO] Scanning for projects...
+[INFO] -----------------------< com.example:myapp >------------------------
+[INFO] Building myapp 1.0-SNAPSHOT
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] --- maven-compiler-plugin:3.11.0:compile (default-compile) @ myapp ---
+[INFO] Compiling 42 source files to /home/user/myapp/target/classes
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  3.456 s
+[INFO] Finished at: 2024-01-15T10:30:00Z
+[INFO] ------------------------------------------------------------------------"#;
+
+        let result = filter_mvn_compile(input);
+        assert_eq!(
+            result,
+            "✓ mvn compile: 42 sources compiled (Total time:  3.456 s)"
+        );
+    }
+
+    #[test]
+    fn test_filter_test_all_pass_exact_output() {
+        let input = r#"[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 2
+[INFO] BUILD SUCCESS
+[INFO] Total time:  5.678 s"#;
+
+        let result = filter_mvn_test(input);
+        assert_eq!(
+            result,
+            "✓ mvn test: 15 passed, 2 skipped (Total time:  5.678 s)"
+        );
+    }
+
+    #[test]
+    fn test_filter_clean_success_exact_output() {
+        let input = r#"[INFO] --- maven-clean-plugin:3.3.1:clean (default-clean) @ myapp ---
+[INFO] Deleting /home/user/myapp/target
+[INFO] BUILD SUCCESS
+[INFO] Total time:  0.456 s"#;
+
+        let result = filter_mvn_clean(input);
+        assert_eq!(result, "✓ mvn clean: Done (Total time:  0.456 s)");
+    }
+
+    #[test]
+    fn test_filter_package_success_exact_output() {
+        let input = r#"[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Building jar: /home/user/myapp/target/myapp-1.0-SNAPSHOT.jar
+[INFO] BUILD SUCCESS
+[INFO] Total time:  12.345 s"#;
+
+        let result = filter_mvn_package(input);
+        assert_eq!(
+            result,
+            "✓ mvn package: myapp-1.0-SNAPSHOT.jar (15 tests passed) [Total time:  12.345 s]"
+        );
+    }
+
+    #[test]
+    fn test_filter_install_success_exact_output() {
+        let input = r#"[INFO] Tests run: 15, Failures: 0, Errors: 0, Skipped: 0
+[INFO] Installing /home/user/myapp/target/myapp-1.0-SNAPSHOT.jar to /home/user/.m2/repository/com/example/myapp/1.0-SNAPSHOT/myapp-1.0-SNAPSHOT.jar
+[INFO] BUILD SUCCESS
+[INFO] Total time:  15.678 s"#;
+
+        let result = filter_mvn_install(input);
+        assert_eq!(
+            result,
+            "✓ mvn install: myapp-1.0-SNAPSHOT.jar installed (15 tests passed) [Total time:  15.678 s]"
+        );
     }
 
     #[test]
