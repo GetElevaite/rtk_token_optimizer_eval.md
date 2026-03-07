@@ -51,7 +51,7 @@ fn detect_task(args: &[String]) -> GradlewTask {
     } else if task.contains("lint") || task.contains("ktlint") || task.contains("detekt") {
         GradlewTask::Lint
     } else if task == "check" {
-        GradlewTask::Build
+        GradlewTask::Test
     } else if task.contains("dependencies") {
         GradlewTask::Dependencies
     } else if task.is_empty() {
@@ -491,6 +491,7 @@ fn filter_connected(output: &str) -> String {
         static ref INSTRUMENTATION_STATUS: Regex =
             Regex::new(r"^INSTRUMENTATION_STATUS[_CODE]*:").unwrap();
         static ref INSTRUMENTATION_RESULT: Regex = Regex::new(r"^INSTRUMENTATION_RESULT:").unwrap();
+        static ref INSTRUMENTATION_CODE: Regex = Regex::new(r"^INSTRUMENTATION_CODE:").unwrap();
         static ref STARTING_TESTS: Regex = Regex::new(r"^Starting \d+ tests? on ").unwrap();
         static ref INSTALLING_APK: Regex = Regex::new(r"^Installing APK").unwrap();
     }
@@ -509,6 +510,7 @@ fn filter_connected(output: &str) -> String {
     for line in output.lines() {
         if INSTRUMENTATION_STATUS.is_match(line)
             || INSTRUMENTATION_RESULT.is_match(line)
+            || INSTRUMENTATION_CODE.is_match(line)
             || STARTING_TESTS.is_match(line)
             || INSTALLING_APK.is_match(line)
             || TASK_LINE.is_match(line)
@@ -793,7 +795,7 @@ mod tests {
     #[test]
     fn test_detect_check() {
         let args = vec!["check".to_string()];
-        assert_eq!(detect_task(&args), GradlewTask::Build);
+        assert_eq!(detect_task(&args), GradlewTask::Test);
     }
 
     #[test]
@@ -1182,10 +1184,62 @@ BUILD SUCCESSFUL in 8s
         );
         let savings = 100.0 - (count_tokens(&out) as f64 / count_tokens(input) as f64 * 100.0);
         assert!(
-            savings >= 40.0,
-            "Lint fixture: expected ≥40% savings, got {:.1}%",
+            savings >= 60.0,
+            "Lint fixture: expected ≥60% savings, got {:.1}%",
             savings
         );
+    }
+
+    // ── SNAPSHOT TESTS ───────────────────────────────────────────────────────
+
+    #[test]
+    fn test_snapshot_build_success() {
+        let input = include_str!("../tests/fixtures/gradlew_build_raw.txt");
+        let output: String = input
+            .lines()
+            .filter(|l| filter_build_line(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        insta::assert_snapshot!(output);
+    }
+
+    #[test]
+    fn test_snapshot_build_failed() {
+        let input = include_str!("../tests/fixtures/gradlew_build_failed_raw.txt");
+        let output: String = input
+            .lines()
+            .filter(|l| filter_build_line(l))
+            .collect::<Vec<_>>()
+            .join("\n");
+        insta::assert_snapshot!(output);
+    }
+
+    #[test]
+    fn test_snapshot_test_success() {
+        let input = include_str!("../tests/fixtures/gradlew_test_raw.txt");
+        let output = filter_test(input);
+        insta::assert_snapshot!(output);
+    }
+
+    #[test]
+    fn test_snapshot_test_failed() {
+        let input = include_str!("../tests/fixtures/gradlew_test_failed_raw.txt");
+        let output = filter_test(input);
+        insta::assert_snapshot!(output);
+    }
+
+    #[test]
+    fn test_snapshot_connected() {
+        let input = include_str!("../tests/fixtures/gradlew_connected_raw.txt");
+        let output = filter_connected(input);
+        insta::assert_snapshot!(output);
+    }
+
+    #[test]
+    fn test_snapshot_lint() {
+        let input = include_str!("../tests/fixtures/gradlew_lint_raw.txt");
+        let output = filter_lint(input);
+        insta::assert_snapshot!(output);
     }
 
     // ── CHECK (BUILD FILTER ON MIXED OUTPUT) ────────────────────────────────
@@ -1332,8 +1386,8 @@ BUILD SUCCESSFUL in 2s
 
         let savings = 100.0 - (count_tokens(&out) as f64 / count_tokens(input) as f64 * 100.0);
         assert!(
-            savings >= 40.0,
-            "Expected ≥40% savings, got {:.1}%",
+            savings >= 60.0,
+            "Expected ≥60% savings, got {:.1}%",
             savings
         );
     }
