@@ -33,9 +33,9 @@
 
 ---
 
-rtk filters and compresses command outputs before they reach your LLM context. Single Rust binary, zero dependencies, <10ms overhead.
+rtk filters and compresses command outputs before they reach your LLM context. Works with any AI coding agent — just prefix commands with `rtk`. Single binary, zero dependencies, <10ms overhead.
 
-## Token Savings (30-min Claude Code Session)
+## Token Savings (30-min Coding Session)
 
 | Operation | Frequency | Standard | rtk | Savings |
 |-----------|-----------|----------|-----|---------|
@@ -90,7 +90,7 @@ Download from [releases](https://github.com/rtk-ai/rtk/releases):
 ### Verify Installation
 
 ```bash
-rtk --version   # Should show "rtk 0.27.1"
+rtk --version   # Should show "rtk 0.27.2"
 rtk gain        # Should show token savings stats
 ```
 
@@ -98,23 +98,28 @@ rtk gain        # Should show token savings stats
 
 ## Quick Start
 
+**Use directly with any agent:**
 ```bash
-# 1. Install hook for Claude Code (recommended)
-rtk init --global
-# Follow instructions to register in ~/.claude/settings.json
-
-# 2. Restart Claude Code, then test
-git status  # Automatically rewritten to rtk git status
+rtk git status              # Compact status
+rtk cargo test              # Failures only (-90%)
+rtk grep "pattern" .        # Grouped results
 ```
 
-The hook transparently rewrites commands (e.g., `git status` -> `rtk git status`) before execution. Claude never sees the rewrite, it just gets compressed output.
+**Or auto-rewrite with Claude Code:**
+```bash
+rtk init --global           # Install hook
+# Restart Claude Code — commands rewrite automatically
+git status                  # → rtk git status (transparent)
+```
+
+RTK is a standalone binary. The Claude Code hook auto-rewrites commands, but any agent works by prefixing `rtk`.
 
 ## How It Works
 
 ```
   Without rtk:                                    With rtk:
 
-  Claude  --git status-->  shell  -->  git         Claude  --git status-->  RTK  -->  git
+  Agent  --git status-->  shell  -->  git          Agent  --git status-->  RTK  -->  git
     ^                                   |            ^                      |          |
     |        ~2,000 tokens (raw)        |            |   ~200 tokens        | filter   |
     +-----------------------------------+            +------- (filtered) ---+----------+
@@ -221,10 +226,17 @@ rtk gain --graph                # ASCII graph (last 30 days)
 rtk gain --history              # Recent command history
 rtk gain --daily                # Day-by-day breakdown
 rtk gain --all --format json    # JSON export for dashboards
-
-rtk discover                    # Find missed savings opportunities
-rtk discover --all --since 7    # All projects, last 7 days
 ```
+
+_Claude Code only_ (reads `~/.claude/projects/` session files):
+```bash
+rtk discover                    # Find missed savings opportunities in session history
+rtk discover --all --since 7    # All projects, last 7 days
+rtk learn                       # Learn CLI corrections from error history
+rtk cc-economics                # Token cost analysis by Claude Code session
+```
+
+> **Coming soon**: `rtk discover` for Aider, Cline, Goose, and shell history (any agent). Follow [#273](https://github.com/rtk-ai/rtk/issues/273).
 
 ## Global Flags
 
@@ -262,9 +274,11 @@ test utils::test_format ... ok              test_overflow: panic at utils.rs:18
 ...
 ```
 
-## Auto-Rewrite Hook
+## Auto-Rewrite Hook (Claude Code)
 
-The most effective way to use rtk. The hook transparently intercepts Bash commands and rewrites them to rtk equivalents before execution.
+RTK works with any agent by prefixing commands with `rtk`. The hook below is specific to Claude Code — it makes the rewrite automatic.
+
+The most effective way to use rtk with Claude Code. The hook transparently intercepts Bash commands and rewrites them to rtk equivalents before execution.
 
 **Result**: 100% rtk adoption across all conversations and subagents, zero token overhead.
 
