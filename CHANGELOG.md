@@ -5,6 +5,16 @@ All notable changes to rtk (Rust Token Killer) will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Features
+
+* **gradle**: add Gradle command support with sub-enum routing (test/build/other) — 75-90% token savings
+* **maven**: add Maven command support with Surefire test parser (test/compile/package/other) — 70-90% token savings
+* **gradle**: auto-detect ./gradlew wrapper with fallback to gradle on PATH
+* **maven**: intelligent Surefire output parsing — failures only with compact error messages
+* **discover**: add Gradle/Maven rewrite rules for transparent hook integration
+
 ## [0.31.0](https://github.com/rtk-ai/rtk/compare/v0.30.1...v0.31.0) (2026-03-19)
 
 
