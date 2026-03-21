@@ -22,6 +22,7 @@ mod gh_cmd;
 mod git;
 mod go_cmd;
 mod golangci_cmd;
+mod gradle_cmd;
 mod grep_cmd;
 mod gt_cmd;
 mod hook_audit_cmd;
@@ -35,6 +36,7 @@ mod lint_cmd;
 mod local_llm;
 mod log_cmd;
 mod ls;
+mod maven_cmd;
 mod mypy_cmd;
 mod next_cmd;
 mod npm_cmd;
@@ -681,6 +683,18 @@ enum Commands {
         command: GoCommands,
     },
 
+    /// Gradle commands with compact output (75-90% token reduction)
+    Gradle {
+        #[command(subcommand)]
+        command: GradleCommands,
+    },
+
+    /// Maven commands with compact output (70-90% token reduction)
+    Mvn {
+        #[command(subcommand)]
+        command: MavenCommands,
+    },
+
     /// Graphite (gt) stacked PR commands with compact output
     Gt {
         #[command(subcommand)]
@@ -1068,6 +1082,50 @@ enum GoCommands {
         args: Vec<String>,
     },
     /// Passthrough: runs any unsupported go subcommand directly
+    #[command(external_subcommand)]
+    Other(Vec<OsString>),
+}
+
+#[derive(Subcommand)]
+enum GradleCommands {
+    /// Run tests with compact output (85-90% token reduction)
+    Test {
+        /// Additional gradle test arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Build with compact output (75-85% token reduction)
+    Build {
+        /// Additional gradle build arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Passthrough: runs any unsupported gradle subcommand directly
+    #[command(external_subcommand)]
+    Other(Vec<OsString>),
+}
+
+#[derive(Subcommand)]
+enum MavenCommands {
+    /// Run tests with compact Surefire output (85-90% token reduction)
+    Test {
+        /// Additional mvn test arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Compile with compact output (70-80% token reduction)
+    Compile {
+        /// Additional mvn compile arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Package with compact output (70-80% token reduction)
+    Package {
+        /// Additional mvn package arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+    /// Passthrough: runs any unsupported mvn subcommand directly
     #[command(external_subcommand)]
     Other(Vec<OsString>),
 }
@@ -2055,6 +2113,33 @@ fn main() -> Result<()> {
             }
         },
 
+        Commands::Gradle { command } => match command {
+            GradleCommands::Test { args } => {
+                gradle_cmd::run_test(&args, cli.verbose)?;
+            }
+            GradleCommands::Build { args } => {
+                gradle_cmd::run_build(&args, cli.verbose)?;
+            }
+            GradleCommands::Other(args) => {
+                gradle_cmd::run_other(&args, cli.verbose)?;
+            }
+        },
+
+        Commands::Mvn { command } => match command {
+            MavenCommands::Test { args } => {
+                maven_cmd::run_test(&args, cli.verbose)?;
+            }
+            MavenCommands::Compile { args } => {
+                maven_cmd::run_compile(&args, cli.verbose)?;
+            }
+            MavenCommands::Package { args } => {
+                maven_cmd::run_package(&args, cli.verbose)?;
+            }
+            MavenCommands::Other(args) => {
+                maven_cmd::run_other(&args, cli.verbose)?;
+            }
+        },
+
         Commands::Gt { command } => match command {
             GtCommands::Log { args } => {
                 gt_cmd::run_log(&args, cli.verbose)?;
@@ -2300,6 +2385,8 @@ fn is_operational_command(cmd: &Commands) -> bool {
             | Commands::Rspec { .. }
             | Commands::Pip { .. }
             | Commands::Go { .. }
+            | Commands::Gradle { .. }
+            | Commands::Mvn { .. }
             | Commands::GolangciLint { .. }
             | Commands::Gt { .. }
     )
