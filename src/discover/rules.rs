@@ -78,7 +78,7 @@ pub const PATTERNS: &[&str] = &[
     r"^systemctl\s+status\b",
     r"^terraform(\s|$)",
     r"^nix(\s|$)",
-    r"^tofu\s+(fmt|init|plan|validate)(\s|$)",
+    r"^tofu(\s|$)",
     r"^trunk\s+build",
     r"^uv\s+(sync|pip\s+install)\b",
     r"^yamllint\b",

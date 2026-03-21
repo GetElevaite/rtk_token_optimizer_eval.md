@@ -1671,6 +1671,25 @@ mod tests {
         );
     }
 
+    #[test]
+    fn test_classify_tofu_plan() {
+        assert!(matches!(
+            classify_command("tofu plan -lock=false"),
+            Classification::Supported {
+                rtk_equivalent: "rtk tofu",
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn test_rewrite_tofu_plan() {
+        assert_eq!(
+            rewrite_command("tofu plan -lock=false", &[]),
+            Some("rtk tofu plan -lock=false".into())
+        );
+    }
+
     // --- Python tooling ---
 
     #[test]

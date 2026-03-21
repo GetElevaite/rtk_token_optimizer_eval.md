@@ -6,18 +6,24 @@ use regex::Regex;
 const MAX_FALLBACK_LINES: usize = 60;
 
 pub fn run(args: &[String], verbose: u8) -> Result<()> {
+    run_with_binary("terraform", args, verbose)
+}
+
+pub fn run_with_binary(binary: &str, args: &[String], verbose: u8) -> Result<()> {
     let timer = tracking::TimedExecution::start();
 
-    let mut cmd = resolved_command("terraform");
+    let mut cmd = resolved_command(binary);
     for arg in args {
         cmd.arg(arg);
     }
 
     if verbose > 0 {
-        eprintln!("Running: terraform {}", args.join(" "));
+        eprintln!("Running: {} {}", binary, args.join(" "));
     }
 
-    let output = cmd.output().context("Failed to run terraform")?;
+    let output = cmd
+        .output()
+        .with_context(|| format!("Failed to run {}", binary))?;
     let stdout = String::from_utf8_lossy(&output.stdout);
     let stderr = String::from_utf8_lossy(&output.stderr);
     let raw = format!("{}\n{}", stdout, stderr);
@@ -26,8 +32,8 @@ pub fn run(args: &[String], verbose: u8) -> Result<()> {
     println!("{}", filtered);
 
     timer.track(
-        &format!("terraform {}", args.join(" ")),
-        &format!("rtk terraform {}", args.join(" ")),
+        &format!("{} {}", binary, args.join(" ")),
+        &format!("rtk {} {}", binary, args.join(" ")),
         &raw,
         &filtered,
     );

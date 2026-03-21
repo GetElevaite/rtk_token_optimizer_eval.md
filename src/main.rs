@@ -235,6 +235,13 @@ enum Commands {
         args: Vec<String>,
     },
 
+    /// OpenTofu CLI with compact output (Terraform-equivalent filtering)
+    Tofu {
+        /// OpenTofu arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
     /// Nix CLI with compact output (drop evaluation/progress noise)
     Nix {
         /// Nix arguments
@@ -1496,6 +1503,10 @@ fn main() -> Result<()> {
             terraform_cmd::run(&args, cli.verbose)?;
         }
 
+        Commands::Tofu { args } => {
+            terraform_cmd::run_with_binary("tofu", &args, cli.verbose)?;
+        }
+
         Commands::Nix { args } => {
             nix_cmd::run(&args, cli.verbose)?;
         }
@@ -2256,6 +2267,7 @@ fn is_operational_command(cmd: &Commands) -> bool {
             | Commands::Gh { .. }
             | Commands::AnsiblePlaybook { .. }
             | Commands::Terraform { .. }
+            | Commands::Tofu { .. }
             | Commands::Nix { .. }
             | Commands::Pnpm { .. }
             | Commands::Err { .. }
@@ -2508,6 +2520,20 @@ mod tests {
                     assert_eq!(args, vec!["site.yml", "-i", "hosts"]);
                 }
                 _ => panic!("Expected AnsiblePlaybook command"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_tofu_subcommand_parses() {
+        let result = Cli::try_parse_from(["rtk", "tofu", "plan", "-lock=false"]);
+        assert!(result.is_ok());
+        if let Ok(cli) = result {
+            match cli.command {
+                Commands::Tofu { args } => {
+                    assert_eq!(args, vec!["plan", "-lock=false"]);
+                }
+                _ => panic!("Expected Tofu command"),
             }
         }
     }
