@@ -414,7 +414,7 @@ Blocked on upstream BeforeToolCallback support ([mistral-vibe#531](https://githu
 | `pytest` | `rtk pytest` |
 | `pip list/install` | `rtk pip ...` |
 | `go test/build/vet` | `rtk go ...` |
-| `golangci-lint` | `rtk golangci-lint` |
+| `golangci-lint run` | `rtk golangci-lint run` |
 | `rake test` / `rails test` | `rtk rake test` |
 | `rspec` / `bundle exec rspec` | `rtk rspec` |
 | `rubocop` / `bundle exec rubocop` | `rtk rubocop` |

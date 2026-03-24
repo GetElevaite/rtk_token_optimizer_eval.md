@@ -758,7 +758,7 @@ Regroupe les erreurs de type par fichier.
 
 ---
 
-### `rtk golangci-lint` -- Linter Go
+### `rtk golangci-lint run` -- Linter Go
 
 **Economies :** ~85%
 
@@ -1269,7 +1269,7 @@ rtk verify
 | `mypy` | `rtk mypy` |
 | `pip list/install` | `rtk pip ...` |
 | `go test/build/vet` | `rtk go ...` |
-| `golangci-lint` | `rtk golangci-lint` |
+| `golangci-lint run` | `rtk golangci-lint run` |
 | `docker ps/images/logs` | `rtk docker ...` |
 | `kubectl get/logs` | `rtk kubectl ...` |
 | `curl` | `rtk curl` |
