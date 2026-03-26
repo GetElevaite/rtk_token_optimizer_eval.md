@@ -49,6 +49,8 @@ pub const PATTERNS: &[&str] = &[
     r"^(?:bundle\s+exec\s+)?(?:bin/)?(?:rake|rails)\s+test",
     r"^(?:bundle\s+exec\s+)?rspec(?:\s|$)",
     r"^(?:bundle\s+exec\s+)?rubocop(?:\s|$)",
+    // Maven
+    r"^(\.\/mvnw|mvnw|mvnd|mvn)\s+",
     // AWS CLI
     r"^aws\s+",
     // PostgreSQL
@@ -374,6 +376,23 @@ pub const RULES: &[RtkRule] = &[
         category: "Build",
         savings_pct: 65.0,
         subcmd_savings: &[],
+        subcmd_status: &[],
+    },
+    // Maven
+    RtkRule {
+        rtk_cmd: "rtk mvn",
+        rewrite_prefixes: &["./mvnw", "mvnw", "mvnd", "mvn"],
+        category: "Build",
+        savings_pct: 80.0,
+        subcmd_savings: &[
+            ("test", 90.0),
+            ("clean", 90.0),
+            ("compile", 75.0),
+            ("package", 80.0),
+            ("install", 80.0),
+            ("integration-test", 85.0),
+            ("dependency:tree", 65.0),
+        ],
         subcmd_status: &[],
     },
     // AWS CLI
