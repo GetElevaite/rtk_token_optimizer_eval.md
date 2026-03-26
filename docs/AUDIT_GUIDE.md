@@ -270,7 +270,7 @@ Savings %       = (Saved / Input) × 100
 | `rtk vitest run` | 94-99% | Show failures only |
 | `rtk find` | 75% | Tree format |
 | `rtk pnpm list` | 70-90% | Compact dependencies |
-| `rtk grep` | 70% | Truncate + group |
+| `rtk grep` | 0-70% | Raw passthrough <=50 matches, group >50 |
 
 ## Database Management
 
