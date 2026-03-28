@@ -9,8 +9,12 @@ use tempfile::NamedTempFile;
 use super::integrity;
 use crate::core::config;
 
-// Embedded hook script (guards before set -euo pipefail)
+// Embedded hook script - test-only: verifies the legacy shell script still has required guards
+#[cfg(test)]
 const REWRITE_HOOK: &str = include_str!("../../hooks/claude/rtk-rewrite.sh");
+
+// Native Rust hook command: no jq dependency, no shell script file to write
+const CLAUDE_HOOK_CMD: &str = "rtk hook claude";
 
 // Embedded Cursor hook script (preToolUse format)
 const CURSOR_REWRITE_HOOK: &str = include_str!("../../hooks/cursor/rtk-rewrite.sh");
@@ -295,62 +299,6 @@ pub fn run(
     Ok(())
 }
 
-/// Prepare hook directory and return paths (hook_dir, hook_path)
-fn prepare_hook_paths() -> Result<(PathBuf, PathBuf)> {
-    let claude_dir = resolve_claude_dir()?;
-    let hook_dir = claude_dir.join("hooks");
-    fs::create_dir_all(&hook_dir)
-        .with_context(|| format!("Failed to create hook directory: {}", hook_dir.display()))?;
-    let hook_path = hook_dir.join("rtk-rewrite.sh");
-    Ok((hook_dir, hook_path))
-}
-
-/// Write hook file if missing or outdated, return true if changed
-#[cfg(unix)]
-fn ensure_hook_installed(hook_path: &Path, verbose: u8) -> Result<bool> {
-    let changed = if hook_path.exists() {
-        let existing = fs::read_to_string(hook_path)
-            .with_context(|| format!("Failed to read existing hook: {}", hook_path.display()))?;
-
-        if existing == REWRITE_HOOK {
-            if verbose > 0 {
-                eprintln!("Hook already up to date: {}", hook_path.display());
-            }
-            false
-        } else {
-            fs::write(hook_path, REWRITE_HOOK)
-                .with_context(|| format!("Failed to write hook to {}", hook_path.display()))?;
-            if verbose > 0 {
-                eprintln!("Updated hook: {}", hook_path.display());
-            }
-            true
-        }
-    } else {
-        fs::write(hook_path, REWRITE_HOOK)
-            .with_context(|| format!("Failed to write hook to {}", hook_path.display()))?;
-        if verbose > 0 {
-            eprintln!("Created hook: {}", hook_path.display());
-        }
-        true
-    };
-
-    // Set executable permissions
-    use std::os::unix::fs::PermissionsExt;
-    fs::set_permissions(hook_path, fs::Permissions::from_mode(0o755))
-        .with_context(|| format!("Failed to set hook permissions: {}", hook_path.display()))?;
-
-    // Store SHA-256 hash for runtime integrity verification.
-    // Always store (idempotent) to ensure baseline exists even for
-    // hooks installed before integrity checks were added.
-    integrity::store_hash(hook_path)
-        .with_context(|| format!("Failed to store integrity hash for {}", hook_path.display()))?;
-    if verbose > 0 && changed {
-        eprintln!("Stored integrity hash for hook");
-    }
-
-    Ok(changed)
-}
-
 /// Idempotent file write: create or update if content differs
 fn write_if_changed(path: &Path, content: &str, name: &str, verbose: u8) -> Result<bool> {
     if path.exists() {
@@ -436,13 +384,13 @@ fn prompt_user_consent(settings_path: &Path) -> Result<bool> {
 }
 
 /// Print manual instructions for settings.json patching
-fn print_manual_instructions(hook_path: &Path, include_opencode: bool) {
+fn print_manual_instructions(hook_command: &str, include_opencode: bool) {
     println!("\n  MANUAL STEP: Add this to ~/.claude/settings.json:");
     println!("  {{");
     println!("    \"hooks\": {{ \"PreToolUse\": [{{");
     println!("      \"matcher\": \"Bash\",");
     println!("      \"hooks\": [{{ \"type\": \"command\",");
-    println!("        \"command\": \"{}\"", hook_path.display());
+    println!("        \"command\": \"{hook_command}\"");
     println!("      }}]");
     println!("    }}]}}");
     println!("  }}");
@@ -692,18 +640,16 @@ fn uninstall_codex_at(codex_dir: &Path, verbose: u8) -> Result<Vec<String>> {
 }
 
 /// Orchestrator: patch settings.json with RTK hook
-/// Handles reading, checking, prompting, merging, backing up, and atomic writing
+/// Handles reading, checking, prompting, merging, backing up, and atomic writing.
+/// Migrates old rtk-rewrite.sh entries to the native `rtk hook claude` command.
 fn patch_settings_json(
-    hook_path: &Path,
+    hook_command: &str,
     mode: PatchMode,
     verbose: u8,
     include_opencode: bool,
 ) -> Result<PatchResult> {
     let claude_dir = resolve_claude_dir()?;
     let settings_path = claude_dir.join("settings.json");
-    let hook_command = hook_path
-        .to_str()
-        .context("Hook path contains invalid UTF-8")?;
 
     // Read or create settings.json
     let mut root = if settings_path.exists() {
@@ -720,6 +666,23 @@ fn patch_settings_json(
         serde_json::json!({})
     };
 
+    // Migrate old rtk-rewrite.sh hook to native command
+    if migrate_legacy_hook(&mut root, hook_command) {
+        if verbose > 0 {
+            eprintln!("Migrated rtk-rewrite.sh → {hook_command}");
+        }
+        let serialized =
+            serde_json::to_string_pretty(&root).context("Failed to serialize settings.json")?;
+        atomic_write(&settings_path, &serialized)?;
+        println!("\n  settings.json: migrated rtk-rewrite.sh → {hook_command}");
+        if include_opencode {
+            println!("  Restart Claude Code and OpenCode. Test with: git status");
+        } else {
+            println!("  Restart Claude Code. Test with: git status");
+        }
+        return Ok(PatchResult::Patched);
+    }
+
     // Check idempotency
     if hook_already_present(&root, hook_command) {
         if verbose > 0 {
@@ -731,12 +694,12 @@ fn patch_settings_json(
     // Handle mode
     match mode {
         PatchMode::Skip => {
-            print_manual_instructions(hook_path, include_opencode);
+            print_manual_instructions(hook_command, include_opencode);
             return Ok(PatchResult::Skipped);
         }
         PatchMode::Ask => {
             if !prompt_user_consent(&settings_path)? {
-                print_manual_instructions(hook_path, include_opencode);
+                print_manual_instructions(hook_command, include_opencode);
                 return Ok(PatchResult::Declined);
             }
         }
@@ -845,8 +808,8 @@ fn insert_hook_entry(root: &mut serde_json::Value, hook_command: &str) {
     }));
 }
 
-/// Check if RTK hook is already present in settings.json
-/// Matches on rtk-rewrite.sh substring to handle different path formats
+/// Check if RTK hook is already present in settings.json.
+/// Detects both legacy rtk-rewrite.sh entries and the native `rtk hook claude` command.
 fn hook_already_present(root: &serde_json::Value, hook_command: &str) -> bool {
     let pre_tool_use_array = match root
         .get("hooks")
@@ -863,10 +826,41 @@ fn hook_already_present(root: &serde_json::Value, hook_command: &str) -> bool {
         .flatten()
         .filter_map(|hook| hook.get("command")?.as_str())
         .any(|cmd| {
-            // Exact match OR both contain rtk-rewrite.sh
-            cmd == hook_command
-                || (cmd.contains("rtk-rewrite.sh") && hook_command.contains("rtk-rewrite.sh"))
+            cmd == hook_command || cmd.contains("rtk-rewrite.sh") || cmd.contains("rtk hook claude")
         })
+}
+
+/// Replace legacy rtk-rewrite.sh hook entries with the native command.
+/// Returns true if a migration was performed (settings.json needs rewriting).
+fn migrate_legacy_hook(root: &mut serde_json::Value, new_command: &str) -> bool {
+    let pre_tool_use_array = match root
+        .get_mut("hooks")
+        .and_then(|h| h.get_mut("PreToolUse"))
+        .and_then(|p| p.as_array_mut())
+    {
+        Some(arr) => arr,
+        None => return false,
+    };
+
+    let mut migrated = false;
+    for entry in pre_tool_use_array.iter_mut() {
+        if let Some(hooks) = entry.get_mut("hooks").and_then(|h| h.as_array_mut()) {
+            for hook in hooks.iter_mut() {
+                if let Some(cmd) = hook.get("command").and_then(|c| c.as_str()) {
+                    if cmd.contains("rtk-rewrite.sh") {
+                        if let Some(obj) = hook.as_object_mut() {
+                            obj.insert(
+                                "command".to_string(),
+                                serde_json::Value::String(new_command.to_string()),
+                            );
+                            migrated = true;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    migrated
 }
 
 /// Default mode: hook + slim RTK.md + @RTK.md reference
@@ -901,11 +895,7 @@ fn run_default_mode(
     let rtk_md_path = claude_dir.join("RTK.md");
     let claude_md_path = claude_dir.join("CLAUDE.md");
 
-    // 1. Prepare hook directory and install hook
-    let (_hook_dir, hook_path) = prepare_hook_paths()?;
-    let hook_changed = ensure_hook_installed(&hook_path, verbose)?;
-
-    // 2. Write RTK.md
+    // 1. Write RTK.md
     write_if_changed(&rtk_md_path, RTK_SLIM, "RTK.md", verbose)?;
 
     let opencode_plugin_path = if install_opencode {
@@ -916,17 +906,12 @@ fn run_default_mode(
         None
     };
 
-    // 3. Patch CLAUDE.md (add @RTK.md, migrate if needed)
+    // 2. Patch CLAUDE.md (add @RTK.md, migrate if needed)
     let migrated = patch_claude_md(&claude_md_path, verbose)?;
 
-    // 4. Print success message
-    let hook_status = if hook_changed {
-        "installed/updated"
-    } else {
-        "already up to date"
-    };
-    println!("\nRTK hook {} (global).\n", hook_status);
-    println!("  Hook:      {}", hook_path.display());
+    // 3. Print success message
+    println!("\nRTK installed (global).\n");
+    println!("  Hook:      {CLAUDE_HOOK_CMD} (built-in, no dependencies)");
     println!("  RTK.md:    {} (10 lines)", rtk_md_path.display());
     if let Some(path) = &opencode_plugin_path {
         println!("  OpenCode:  {}", path.display());
@@ -938,8 +923,8 @@ fn run_default_mode(
         println!("              replaced with @RTK.md (10 lines)");
     }
 
-    // 5. Patch settings.json
-    let patch_result = patch_settings_json(&hook_path, patch_mode, verbose, install_opencode)?;
+    // 4. Patch settings.json (also migrates legacy rtk-rewrite.sh if present)
+    let patch_result = patch_settings_json(CLAUDE_HOOK_CMD, patch_mode, verbose, install_opencode)?;
 
     // Report result
     match patch_result {
@@ -1040,10 +1025,6 @@ fn run_hook_only_mode(
         return Ok(());
     }
 
-    // Prepare and install hook
-    let (_hook_dir, hook_path) = prepare_hook_paths()?;
-    let hook_changed = ensure_hook_installed(&hook_path, verbose)?;
-
     let opencode_plugin_path = if install_opencode {
         let path = prepare_opencode_plugin_path()?;
         ensure_opencode_plugin_installed(&path, verbose)?;
@@ -1052,13 +1033,8 @@ fn run_hook_only_mode(
         None
     };
 
-    let hook_status = if hook_changed {
-        "installed/updated"
-    } else {
-        "already up to date"
-    };
-    println!("\nRTK hook {} (hook-only mode).\n", hook_status);
-    println!("  Hook: {}", hook_path.display());
+    println!("\nRTK installed (hook-only mode).\n");
+    println!("  Hook: {CLAUDE_HOOK_CMD} (built-in, no dependencies)");
     if let Some(path) = &opencode_plugin_path {
         println!("  OpenCode: {}", path.display());
     }
@@ -1066,8 +1042,8 @@ fn run_hook_only_mode(
         "  Note: No RTK.md created. Claude won't know about meta commands (gain, discover, proxy)."
     );
 
-    // Patch settings.json
-    let patch_result = patch_settings_json(&hook_path, patch_mode, verbose, install_opencode)?;
+    // Patch settings.json (also migrates legacy rtk-rewrite.sh if present)
+    let patch_result = patch_settings_json(CLAUDE_HOOK_CMD, patch_mode, verbose, install_opencode)?;
 
     // Report result
     match patch_result {
@@ -1820,54 +1796,24 @@ fn show_claude_config() -> Result<()> {
 
     println!("rtk Configuration:\n");
 
-    // Check hook
-    if hook_path.exists() {
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt;
-            let metadata = fs::metadata(&hook_path)?;
-            let perms = metadata.permissions();
-            let is_executable = perms.mode() & 0o111 != 0;
-
-            let hook_content = fs::read_to_string(&hook_path)?;
-            let has_guards =
-                hook_content.contains("command -v rtk") && hook_content.contains("command -v jq");
-            let is_thin_delegator = hook_content.contains("rtk rewrite");
-            let hook_version = super::hook_check::parse_hook_version(&hook_content);
-
-            if !is_executable {
-                println!(
-                    "[warn] Hook: {} (NOT executable - run: chmod +x)",
-                    hook_path.display()
-                );
-            } else if !is_thin_delegator {
-                println!(
-                    "[warn] Hook: {} (outdated — inline logic, not thin delegator)",
-                    hook_path.display()
-                );
-                println!(
-                    "   → Run `rtk init --global` to upgrade to the single source of truth hook"
-                );
-            } else if is_executable && has_guards {
-                println!(
-                    "[ok] Hook: {} (thin delegator, version {})",
-                    hook_path.display(),
-                    hook_version
-                );
-            } else {
-                println!(
-                    "[warn] Hook: {} (no guards - outdated)",
-                    hook_path.display()
-                );
-            }
+    // Check hook presence in settings.json
+    match integrity::verify_hook() {
+        Ok(integrity::IntegrityStatus::Verified) => {
+            println!("[ok] Hook: rtk hook claude registered in settings.json");
         }
-
-        #[cfg(not(unix))]
-        {
-            println!("[ok] Hook: {} (exists)", hook_path.display());
+        Ok(integrity::IntegrityStatus::NoBaseline) => {
+            println!("[warn] Hook: legacy rtk-rewrite.sh detected (run: rtk init -g to migrate)");
         }
-    } else {
-        println!("[--] Hook: not found");
+        Ok(integrity::IntegrityStatus::NotInstalled) => {
+            println!("[--] Hook: not registered in settings.json (run: rtk init -g)");
+        }
+        Ok(integrity::IntegrityStatus::Tampered { .. })
+        | Ok(integrity::IntegrityStatus::OrphanedHash) => {
+            // Cannot occur from settings.json check
+        }
+        Err(_) => {
+            println!("[warn] Hook: settings.json check failed");
+        }
     }
 
     // Check RTK.md
@@ -1875,26 +1821,6 @@ fn show_claude_config() -> Result<()> {
         println!("[ok] RTK.md: {} (slim mode)", rtk_md_path.display());
     } else {
         println!("[--] RTK.md: not found");
-    }
-
-    // Check hook integrity
-    match integrity::verify_hook_at(&hook_path) {
-        Ok(integrity::IntegrityStatus::Verified) => {
-            println!("[ok] Integrity: hook hash verified");
-        }
-        Ok(integrity::IntegrityStatus::Tampered { .. }) => {
-            println!("[FAIL] Integrity: hook modified outside rtk init (run: rtk verify)");
-        }
-        Ok(integrity::IntegrityStatus::NoBaseline) => {
-            println!("[warn] Integrity: no baseline hash (run: rtk init -g to establish)");
-        }
-        Ok(integrity::IntegrityStatus::NotInstalled)
-        | Ok(integrity::IntegrityStatus::OrphanedHash) => {
-            // Don't show integrity line if hook isn't installed
-        }
-        Err(_) => {
-            println!("[warn] Integrity: check failed");
-        }
     }
 
     // Check global CLAUDE.md
@@ -2506,24 +2432,33 @@ More content"#;
         assert_eq!(result, input);
     }
 
+    // rtk init -g now installs "rtk hook claude" (native Rust, no jq) rather than a shell script.
+    // The legacy rtk-rewrite.sh is kept in the repo for reference and verified here.
+
+    #[test]
+    fn test_claude_hook_cmd_constant() {
+        // The command registered in settings.json must match the CLI subcommand exactly
+        assert_eq!(CLAUDE_HOOK_CMD, "rtk hook claude");
+    }
+
     #[test]
     #[cfg(unix)]
-    fn test_default_mode_creates_hook_and_rtk_md() {
+    fn test_legacy_hook_script_has_proper_guards() {
+        // Verify the legacy shell script still has required guards (used by manual installs)
+        assert!(REWRITE_HOOK.contains("command -v rtk"));
+        assert!(REWRITE_HOOK.contains("command -v jq"));
+        // rtk-rewrite.sh can be executed directly if jq is available
         let temp = TempDir::new().unwrap();
         let hook_path = temp.path().join("rtk-rewrite.sh");
-        let rtk_md_path = temp.path().join("RTK.md");
-
         fs::write(&hook_path, REWRITE_HOOK).unwrap();
-        fs::write(&rtk_md_path, RTK_SLIM).unwrap();
-
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&hook_path, fs::Permissions::from_mode(0o755)).unwrap();
-
         assert!(hook_path.exists());
-        assert!(rtk_md_path.exists());
-
         let metadata = fs::metadata(&hook_path).unwrap();
-        assert!(metadata.permissions().mode() & 0o111 != 0);
+        assert!(
+            metadata.permissions().mode() & 0o111 != 0,
+            "hook must be executable"
+        );
     }
 
     #[test]
@@ -2781,6 +2716,86 @@ More notes
 
         let hook_command = "/Users/test/.claude/hooks/rtk-rewrite.sh";
         assert!(!hook_already_present(&json_content, hook_command));
+    }
+
+    #[test]
+    fn test_hook_already_present_native_command() {
+        let json_content = serde_json::json!({
+            "hooks": {
+                "PreToolUse": [{
+                    "matcher": "Bash",
+                    "hooks": [{ "type": "command", "command": "rtk hook claude" }]
+                }]
+            }
+        });
+        assert!(hook_already_present(&json_content, "rtk hook claude"));
+    }
+
+    #[test]
+    fn test_hook_already_present_legacy_detected_by_native_check() {
+        // When checking for "rtk hook claude", legacy rtk-rewrite.sh should also return true
+        // (prevents duplicate install when user has old hook)
+        let json_content = serde_json::json!({
+            "hooks": {
+                "PreToolUse": [{
+                    "matcher": "Bash",
+                    "hooks": [{
+                        "type": "command",
+                        "command": "/Users/user/.claude/hooks/rtk-rewrite.sh"
+                    }]
+                }]
+            }
+        });
+        assert!(hook_already_present(&json_content, "rtk hook claude"));
+    }
+
+    #[test]
+    fn test_migrate_legacy_hook_replaces_command() {
+        let mut root = serde_json::json!({
+            "hooks": {
+                "PreToolUse": [{
+                    "matcher": "Bash",
+                    "hooks": [{
+                        "type": "command",
+                        "command": "/Users/stephane/.claude/hooks/rtk-rewrite.sh"
+                    }]
+                }]
+            }
+        });
+
+        let migrated = migrate_legacy_hook(&mut root, "rtk hook claude");
+        assert!(migrated, "should have migrated");
+
+        let cmd = root
+            .pointer("/hooks/PreToolUse/0/hooks/0/command")
+            .and_then(|v| v.as_str())
+            .unwrap();
+        assert_eq!(cmd, "rtk hook claude");
+    }
+
+    #[test]
+    fn test_migrate_legacy_hook_noop_when_already_native() {
+        let mut root = serde_json::json!({
+            "hooks": {
+                "PreToolUse": [{
+                    "matcher": "Bash",
+                    "hooks": [{ "type": "command", "command": "rtk hook claude" }]
+                }]
+            }
+        });
+
+        let migrated = migrate_legacy_hook(&mut root, "rtk hook claude");
+        assert!(
+            !migrated,
+            "nothing to migrate when already using native command"
+        );
+    }
+
+    #[test]
+    fn test_migrate_legacy_hook_noop_when_empty() {
+        let mut root = serde_json::json!({});
+        let migrated = migrate_legacy_hook(&mut root, "rtk hook claude");
+        assert!(!migrated);
     }
 
     // Tests for insert_hook_entry()
