@@ -6,26 +6,12 @@ use regex::Regex;
 use std::ffi::OsString;
 
 lazy_static! {
-    // Lines to strip (noise)
-    static ref NOISE_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"^Downloading https://").unwrap(),
-        Regex::new(r"^Download https://").unwrap(),
-        Regex::new(r"^\.+\d+%").unwrap(),
-        Regex::new(r"^Welcome to Gradle").unwrap(),
-        Regex::new(r"^Here are the highlights").unwrap(),
-        Regex::new(r"^ - ").unwrap(),
-        Regex::new(r"^For more details see https://docs\.gradle\.org").unwrap(),
-        Regex::new(r"^Starting a Gradle Daemon").unwrap(),
-        Regex::new(r"^Daemon will be stopped").unwrap(),
-        Regex::new(r"^> Configure project").unwrap(),
-        Regex::new(r"^> Resolving dependencies").unwrap(),
-        Regex::new(r"^> Transform ").unwrap(),
-        Regex::new(r"^> Task :\S+ UP-TO-DATE$").unwrap(),
-        Regex::new(r"^> Task :\S+ NO-SOURCE$").unwrap(),
-        Regex::new(r"^> Task :\S+ FROM-CACHE$").unwrap(),
-        Regex::new(r"^\s*<-+>\s*$").unwrap(),
-        Regex::new(r"^Note: .*(deprecated|Recompile with)").unwrap(),
-    ];
+    // All noise patterns collapsed into one alternation (O(1) per line).
+    // Note: welcome-banner bullet lines ("^ - ") are handled via in_welcome_block
+    // state in filter_gradle_build rather than here — the pattern was too broad.
+    static ref NOISE_RE: Regex = Regex::new(
+        r"^(?:Downloading https://|Download https://|\.+\d+%|Welcome to Gradle|For more details see https://docs\.gradle\.org|Starting a Gradle Daemon|Daemon will be stopped|> Configure project|> Resolving dependencies|> Transform |> Task :\S+ UP-TO-DATE$|> Task :\S+ NO-SOURCE$|> Task :\S+ FROM-CACHE$|\s*<-+>\s*$|Note: .*(deprecated|Recompile with))"
+    ).unwrap();
 
     // Gradle test result line: "ClassName > methodName PASSED/FAILED"
     static ref TEST_RESULT_RE: Regex =
@@ -187,9 +173,20 @@ pub fn run_other(args: &[OsString], verbose: u8) -> Result<()> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let raw = format!("{}\n{}", stdout, stderr);
 
+    let exit_code = output
+        .status
+        .code()
+        .unwrap_or(if output.status.success() { 0 } else { 1 });
+
     // Apply basic noise stripping for any subcommand
     let filtered = filter_gradle_build(&raw);
-    println!("{}", filtered);
+
+    if let Some(hint) = crate::tee::tee_and_hint(&raw, &format!("gradle_{}", subcommand), exit_code)
+    {
+        println!("{}\n{}", filtered, hint);
+    } else {
+        println!("{}", filtered);
+    }
 
     timer.track(
         &format!("gradle {}", subcommand),
@@ -199,7 +196,7 @@ pub fn run_other(args: &[OsString], verbose: u8) -> Result<()> {
     );
 
     if !output.status.success() {
-        std::process::exit(output.status.code().unwrap_or(1));
+        std::process::exit(exit_code);
     }
 
     Ok(())
@@ -208,13 +205,27 @@ pub fn run_other(args: &[OsString], verbose: u8) -> Result<()> {
 /// Filter Gradle build output: strip noise, keep errors and summary
 fn filter_gradle_build(output: &str) -> String {
     let mut result_lines: Vec<String> = Vec::new();
+    let mut in_welcome_block = false;
 
     for line in output.lines() {
         let trimmed = line.trim();
 
-        // Skip empty lines
+        // Skip empty lines; an empty line also ends the welcome banner block
         if trimmed.is_empty() {
+            in_welcome_block = false;
             continue;
+        }
+
+        // Detect the welcome-banner highlights block and drop its bullet lines
+        if trimmed.starts_with("Here are the highlights") {
+            in_welcome_block = true;
+            continue;
+        }
+        if in_welcome_block {
+            if trimmed.starts_with("- ") {
+                continue;
+            }
+            in_welcome_block = false;
         }
 
         // Skip noise patterns
@@ -389,7 +400,7 @@ struct TestFailure {
 
 /// Check if a line matches any noise pattern
 fn is_noise_line(line: &str) -> bool {
-    NOISE_PATTERNS.iter().any(|re| re.is_match(line))
+    NOISE_RE.is_match(line)
 }
 
 /// Compact class name: "com.edeal.frontline.UserServiceTest" -> "UserServiceTest"
@@ -541,6 +552,20 @@ mod tests {
         let output = filter_gradle_test("");
         // No tests found, no build errors => all-pass with 0 total
         assert!(output.contains("Gradle test: 0 passed"));
+    }
+
+    #[test]
+    fn test_filter_gradle_test_with_build_errors() {
+        // Exercises the total==0 && !build_errors.is_empty() branch:
+        // compile failure before any tests ran
+        let input = include_str!("../tests/fixtures/gradle_build_fail_raw.txt");
+        let output = filter_gradle_test(input);
+        assert!(
+            output.contains("build errors") || output.contains("error"),
+            "Expected build error summary, got: {}",
+            output
+        );
+        assert!(!output.contains("passed"), "Should not report passed tests");
     }
 
     // ============================================================

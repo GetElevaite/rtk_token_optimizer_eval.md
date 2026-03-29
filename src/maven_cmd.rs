@@ -6,28 +6,10 @@ use regex::Regex;
 use std::ffi::OsString;
 
 lazy_static! {
-    // Maven noise patterns to strip
-    static ref NOISE_PATTERNS: Vec<Regex> = vec![
-        Regex::new(r"^\[INFO\]\s*$").unwrap(),
-        Regex::new(r"^\[INFO\] Scanning for projects").unwrap(),
-        Regex::new(r"^\[INFO\] -+(<|$)").unwrap(),
-        Regex::new(r"^\[INFO\] ={5,}").unwrap(),
-        Regex::new(r"^\[INFO\] Downloading\s").unwrap(),
-        Regex::new(r"^\[INFO\] Downloaded\s").unwrap(),
-        Regex::new(r"^Downloading:").unwrap(),
-        Regex::new(r"^Downloaded:").unwrap(),
-        Regex::new(r"^Progress").unwrap(),
-        Regex::new(r"^\[INFO\] --- maven-").unwrap(),
-        Regex::new(r"^\[INFO\] Using encoding").unwrap(),
-        Regex::new(r"^\[INFO\] skip non existing").unwrap(),
-        Regex::new(r"^\[INFO\] Nothing to compile").unwrap(),
-        Regex::new(r"^\[INFO\] Copying \d+ resources?").unwrap(),
-        Regex::new(r"^\[INFO\] Changes detected").unwrap(),
-        Regex::new(r"^\[INFO\] Finished at:").unwrap(),
-        Regex::new(r"^\[INFO\]\s+from\s+\S+/pom\.xml").unwrap(),
-        Regex::new(r"^\[INFO\] Using auto detected provider").unwrap(),
-        Regex::new(r"^\s*$").unwrap(),
-    ];
+    // All noise patterns collapsed into one alternation (O(1) per line).
+    static ref NOISE_RE: Regex = Regex::new(
+        r"^(?:\[INFO\]\s*$|\[INFO\] Scanning for projects|\[INFO\] -+(?:<|$)|\[INFO\] ={5,}|\[INFO\] Downloading\s|\[INFO\] Downloaded\s|Downloading:|Downloaded:|Progress|\[INFO\] --- maven-|\[INFO\] Using encoding|\[INFO\] skip non existing|\[INFO\] Nothing to compile|\[INFO\] Copying \d+ resources?|\[INFO\] Changes detected|\[INFO\] Finished at:|\[INFO\]\s+from\s+\S+/pom\.xml|\[INFO\] Using auto detected provider|\s*$)"
+    ).unwrap();
 
     // Surefire test result line: "Tests run: N, Failures: M, Errors: E, Skipped: S"
     static ref TEST_RESULT_RE: Regex =
@@ -214,9 +196,19 @@ pub fn run_other(args: &[OsString], verbose: u8) -> Result<()> {
     let stderr = String::from_utf8_lossy(&output.stderr);
     let raw = format!("{}\n{}", stdout, stderr);
 
+    let exit_code = output
+        .status
+        .code()
+        .unwrap_or(if output.status.success() { 0 } else { 1 });
+
     // Apply basic noise stripping
     let filtered = filter_mvn_build(&raw);
-    println!("{}", filtered);
+
+    if let Some(hint) = crate::tee::tee_and_hint(&raw, &format!("mvn_{}", subcommand), exit_code) {
+        println!("{}\n{}", filtered, hint);
+    } else {
+        println!("{}", filtered);
+    }
 
     timer.track(
         &format!("mvn {}", subcommand),
@@ -226,7 +218,7 @@ pub fn run_other(args: &[OsString], verbose: u8) -> Result<()> {
     );
 
     if !output.status.success() {
-        std::process::exit(output.status.code().unwrap_or(1));
+        std::process::exit(exit_code);
     }
 
     Ok(())
@@ -557,7 +549,7 @@ struct MavenTestFailure {
 
 /// Check if a line matches any noise pattern
 fn is_noise_line(line: &str) -> bool {
-    NOISE_PATTERNS.iter().any(|re| re.is_match(line))
+    NOISE_RE.is_match(line)
 }
 
 /// Compact test name: "com.edeal.frontline.UserServiceTest.testFoo" -> "UserServiceTest.testFoo"
