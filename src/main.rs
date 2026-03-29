@@ -1,3 +1,4 @@
+mod ansible_cmd;
 mod aws_cmd;
 mod binlog;
 mod cargo_cmd;
@@ -37,6 +38,7 @@ mod log_cmd;
 mod ls;
 mod mypy_cmd;
 mod next_cmd;
+mod nix_cmd;
 mod npm_cmd;
 mod parser;
 mod permissions;
@@ -58,6 +60,7 @@ mod session_cmd;
 mod summary;
 mod tee;
 mod telemetry;
+mod terraform_cmd;
 mod toml_filter;
 mod tracking;
 mod tree;
@@ -217,6 +220,35 @@ enum Commands {
     /// PostgreSQL client with compact output (strip borders, compress tables)
     Psql {
         /// psql arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// Ansible playbook with compact task/recap output
+    #[command(name = "ansible-playbook")]
+    AnsiblePlaybook {
+        /// ansible-playbook arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// Terraform CLI with compact output (drop refresh/progress noise)
+    Terraform {
+        /// Terraform arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// OpenTofu CLI with compact output (Terraform-equivalent filtering)
+    Tofu {
+        /// OpenTofu arguments
+        #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
+        args: Vec<String>,
+    },
+
+    /// Nix CLI with compact output (drop evaluation/progress noise)
+    Nix {
+        /// Nix arguments
         #[arg(trailing_var_arg = true, allow_hyphen_values = true)]
         args: Vec<String>,
     },
@@ -1495,6 +1527,22 @@ fn main() -> Result<()> {
             psql_cmd::run(&args, cli.verbose)?;
         }
 
+        Commands::AnsiblePlaybook { args } => {
+            ansible_cmd::run(&args, cli.verbose)?;
+        }
+
+        Commands::Terraform { args } => {
+            terraform_cmd::run(&args, cli.verbose)?;
+        }
+
+        Commands::Tofu { args } => {
+            terraform_cmd::run_with_binary("tofu", &args, cli.verbose)?;
+        }
+
+        Commands::Nix { args } => {
+            nix_cmd::run(&args, cli.verbose)?;
+        }
+
         Commands::Pnpm { command } => match command {
             PnpmCommands::List { depth, args } => {
                 pnpm_cmd::run(pnpm_cmd::PnpmCommand::List { depth }, &args, cli.verbose)?;
@@ -2275,6 +2323,10 @@ fn is_operational_command(cmd: &Commands) -> bool {
             | Commands::Smart { .. }
             | Commands::Git { .. }
             | Commands::Gh { .. }
+            | Commands::AnsiblePlaybook { .. }
+            | Commands::Terraform { .. }
+            | Commands::Tofu { .. }
+            | Commands::Nix { .. }
             | Commands::Pnpm { .. }
             | Commands::Err { .. }
             | Commands::Test { .. }
@@ -2515,6 +2567,34 @@ mod tests {
             match cli.command {
                 Commands::Gain { failures, .. } => assert!(failures),
                 _ => panic!("Expected Gain command"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_ansible_playbook_subcommand_parses() {
+        let result = Cli::try_parse_from(["rtk", "ansible-playbook", "site.yml", "-i", "hosts"]);
+        assert!(result.is_ok());
+        if let Ok(cli) = result {
+            match cli.command {
+                Commands::AnsiblePlaybook { args } => {
+                    assert_eq!(args, vec!["site.yml", "-i", "hosts"]);
+                }
+                _ => panic!("Expected AnsiblePlaybook command"),
+            }
+        }
+    }
+
+    #[test]
+    fn test_tofu_subcommand_parses() {
+        let result = Cli::try_parse_from(["rtk", "tofu", "plan", "-lock=false"]);
+        assert!(result.is_ok());
+        if let Ok(cli) = result {
+            match cli.command {
+                Commands::Tofu { args } => {
+                    assert_eq!(args, vec!["plan", "-lock=false"]);
+                }
+                _ => panic!("Expected Tofu command"),
             }
         }
     }

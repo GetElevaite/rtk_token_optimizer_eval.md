@@ -212,6 +212,14 @@ rtk kubectl logs <pod>          # Deduplicated logs
 rtk kubectl services            # Compact service list
 ```
 
+### Infrastructure
+```bash
+rtk terraform plan              # Resource-level plan summary
+rtk tofu plan                   # OpenTofu plan summary (Terraform-equivalent)
+rtk nix search nixpkgs hello    # Trimmed search results (drop eval noise)
+rtk ansible-playbook site.yml   # Play/task/recap focused output
+```
+
 ### Data & Analytics
 ```bash
 rtk json config.json            # Structure without values
