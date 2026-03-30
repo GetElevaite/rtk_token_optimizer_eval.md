@@ -647,6 +647,13 @@ fn rewrite_segment(seg: &str, excluded: &[String]) -> Option<String> {
     let env_prefix = &cmd_part[..env_prefix_len];
     let cmd_clean = stripped_cow.trim();
 
+    // rtk find intentionally does not support compound predicates/actions.
+    // If the command uses unsupported find flags, skip rewriting to preserve
+    // native find behavior and avoid token-wasting error loops.
+    if strip_word_prefix(cmd_clean, "find").is_some() && has_unsupported_find_flags(cmd_clean) {
+        return None;
+    }
+
     // #345: RTK_DISABLED=1 in env prefix → skip rewrite entirely
     if has_rtk_disabled_prefix(cmd_part) {
         return None;
@@ -677,6 +684,16 @@ fn rewrite_segment(seg: &str, excluded: &[String]) -> Option<String> {
     }
 
     None
+}
+
+fn has_unsupported_find_flags(cmd: &str) -> bool {
+    lazy_static! {
+        static ref UNSUPPORTED_FIND_FLAGS: Regex = Regex::new(
+            r"(^|\s)-(not|exec|execdir|ok|okdir|delete|prune|fls|fprint|fprintf|quit)(\s|$)"
+        )
+        .expect("valid regex");
+    }
+    UNSUPPORTED_FIND_FLAGS.is_match(cmd)
 }
 
 /// Strip a command prefix with word-boundary check.
@@ -2100,6 +2117,22 @@ mod tests {
         assert_eq!(
             rewrite_command("find . -name '*.rs' -type f", &[]),
             Some("rtk find . -name '*.rs' -type f".into())
+        );
+    }
+
+    #[test]
+    fn test_rewrite_find_skips_unsupported_not() {
+        assert_eq!(
+            rewrite_command("find . -name '*.md' -not -path './node_modules/*'", &[]),
+            None
+        );
+    }
+
+    #[test]
+    fn test_rewrite_find_skips_unsupported_exec() {
+        assert_eq!(
+            rewrite_command("find . -name '*.tmp' -exec rm {} \\;", &[]),
+            None
         );
     }
 
