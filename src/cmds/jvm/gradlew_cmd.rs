@@ -220,7 +220,7 @@ where
     }
     progress.finish();
 
-    let stderr_lines = stderr_handle.join().unwrap_or_default();
+    let stderr_lines = stderr_handle.join().expect("stderr collector thread panicked");
     let status = child.wait().context("Failed to wait for gradlew")?;
     let exit_code = status.code().unwrap_or(1);
 
@@ -237,7 +237,7 @@ where
     let raw = format!("{}\n{}", raw_lines.join("\n"), stderr_lines.join("\n"));
     let filtered = filtered_lines.join("\n");
 
-    if let Some(hint) = crate::tee::tee_and_hint(&raw, tee_label, exit_code) {
+    if let Some(hint) = crate::core::tee::tee_and_hint(&raw, tee_label, exit_code) {
         println!("{}", hint);
     }
 
@@ -294,7 +294,7 @@ where
     }
     progress.finish();
 
-    let stderr_lines = stderr_handle.join().unwrap_or_default();
+    let stderr_lines = stderr_handle.join().expect("stderr collector thread panicked");
     let status = child.wait().context("Failed to wait for gradlew")?;
     let exit_code = status.code().unwrap_or(1);
 
@@ -304,7 +304,7 @@ where
 
     let raw = format!("{}\n{}", raw_stdout, stderr_lines.join("\n"));
 
-    if let Some(hint) = crate::tee::tee_and_hint(&raw, tee_label, exit_code) {
+    if let Some(hint) = crate::core::tee::tee_and_hint(&raw, tee_label, exit_code) {
         println!("{}", hint);
     }
 
