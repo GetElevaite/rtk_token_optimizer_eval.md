@@ -1109,7 +1109,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_build_fixture_token_savings() {
-        let input = include_str!("../tests/fixtures/gradlew_build_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_build_raw.txt");
         let filtered: Vec<&str> = input.lines().filter(|l| filter_build_line(l)).collect();
         let savings = 100.0
             - (count_tokens(&filtered.join("\n")) as f64 / count_tokens(input) as f64 * 100.0);
@@ -1123,7 +1123,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_build_failed_fixture_token_savings() {
-        let input = include_str!("../tests/fixtures/gradlew_build_failed_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_build_failed_raw.txt");
         let filtered: Vec<&str> = input.lines().filter(|l| filter_build_line(l)).collect();
         assert!(
             filtered.iter().any(|l| l.contains("BUILD FAILED")),
@@ -1137,7 +1137,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_test_fixture_preserves_failures() {
-        let input = include_str!("../tests/fixtures/gradlew_test_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_test_raw.txt");
         let out = filter_test(input);
         assert!(!out.contains("PASSED"), "PASSED tests must be stripped");
         let savings = 100.0 - (count_tokens(&out) as f64 / count_tokens(input) as f64 * 100.0);
@@ -1150,7 +1150,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_test_failed_fixture_shows_user_code() {
-        let input = include_str!("../tests/fixtures/gradlew_test_failed_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_test_failed_raw.txt");
         let out = filter_test(input);
         assert!(out.contains("FAILED"), "FAILED tests must be preserved");
         assert!(
@@ -1166,7 +1166,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_connected_fixture_token_savings() {
-        let input = include_str!("../tests/fixtures/gradlew_connected_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_connected_raw.txt");
         let out = filter_connected(input);
         assert!(
             !out.contains("INSTRUMENTATION_STATUS"),
@@ -1176,7 +1176,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_lint_fixture_token_savings() {
-        let input = include_str!("../tests/fixtures/gradlew_lint_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_lint_raw.txt");
         let out = filter_lint(input);
         assert!(
             !out.contains("Wrote HTML report"),
@@ -1194,7 +1194,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_snapshot_build_success() {
-        let input = include_str!("../tests/fixtures/gradlew_build_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_build_raw.txt");
         let output: String = input
             .lines()
             .filter(|l| filter_build_line(l))
@@ -1205,7 +1205,7 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_snapshot_build_failed() {
-        let input = include_str!("../tests/fixtures/gradlew_build_failed_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_build_failed_raw.txt");
         let output: String = input
             .lines()
             .filter(|l| filter_build_line(l))
@@ -1216,28 +1216,28 @@ BUILD SUCCESSFUL in 8s
 
     #[test]
     fn test_snapshot_test_success() {
-        let input = include_str!("../tests/fixtures/gradlew_test_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_test_raw.txt");
         let output = filter_test(input);
         insta::assert_snapshot!(output);
     }
 
     #[test]
     fn test_snapshot_test_failed() {
-        let input = include_str!("../tests/fixtures/gradlew_test_failed_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_test_failed_raw.txt");
         let output = filter_test(input);
         insta::assert_snapshot!(output);
     }
 
     #[test]
     fn test_snapshot_connected() {
-        let input = include_str!("../tests/fixtures/gradlew_connected_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_connected_raw.txt");
         let output = filter_connected(input);
         insta::assert_snapshot!(output);
     }
 
     #[test]
     fn test_snapshot_lint() {
-        let input = include_str!("../tests/fixtures/gradlew_lint_raw.txt");
+        let input = include_str!("../../../tests/fixtures/gradlew_lint_raw.txt");
         let output = filter_lint(input);
         insta::assert_snapshot!(output);
     }
