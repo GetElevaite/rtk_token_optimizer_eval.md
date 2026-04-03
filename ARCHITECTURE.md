@@ -172,7 +172,7 @@ Savings by ecosystem:
   RUBY (cmds/ruby/)        60-90%    rake, rspec, rubocop
   DOTNET (cmds/dotnet/)    70-85%    dotnet build/test, binlog
   CLOUD (cmds/cloud/)      60-80%    aws, docker/kubectl, curl, wget, psql
-  SYSTEM (cmds/system/)    50-90%    ls, tree, read, grep, find, json, log, env, deps
+  SYSTEM (cmds/system/)    0-90%     ls, tree, read, grep, find, json, log, env, deps
   RUST (cmds/rust/)        60-99%    cargo test/build/clippy, err
 ```
 

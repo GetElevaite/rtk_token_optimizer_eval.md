@@ -10,7 +10,7 @@
   <a href="https://github.com/rtk-ai/rtk/actions"><img src="https://github.com/rtk-ai/rtk/workflows/Security%20Check/badge.svg" alt="CI"></a>
   <a href="https://github.com/rtk-ai/rtk/releases"><img src="https://img.shields.io/github/v/release/rtk-ai/rtk" alt="Release"></a>
   <a href="https://opensource.org/licenses/MIT"><img src="https://img.shields.io/badge/License-MIT-yellow.svg" alt="License: MIT"></a>
-  <a href="https://discord.gg/RySmvNF5kF"><img src="https://img.shields.io/discord/1478373640461488159?label=Discord&logo=discord" alt="Discord"></a>
+  <a href="https://discord.gg/gFwRPEKq4p"><img src="https://img.shields.io/discord/1478373640461488159?label=Discord&logo=discord" alt="Discord"></a>
   <a href="https://formulae.brew.sh/formula/rtk"><img src="https://img.shields.io/homebrew/v/rtk" alt="Homebrew"></a>
 </p>
 
@@ -19,7 +19,7 @@
   <a href="#설치">설치</a> &bull;
   <a href="docs/TROUBLESHOOTING.md">문제 해결</a> &bull;
   <a href="ARCHITECTURE.md">아키텍처</a> &bull;
-  <a href="https://discord.gg/RySmvNF5kF">Discord</a>
+  <a href="https://discord.gg/gFwRPEKq4p">Discord</a>
 </p>
 
 <p align="center">
@@ -108,7 +108,7 @@ git status  # 자동으로 rtk git status로 재작성
 rtk ls .                        # 최적화된 디렉토리 트리
 rtk read file.rs                # 스마트 파일 읽기
 rtk find "*.rs" .               # 컴팩트한 검색 결과
-rtk grep "pattern" .            # 파일별 그룹화 검색
+rtk grep "pattern" .            # 50개 이하 원본 출력, 50개 초과 그룹화
 ```
 
 ### Git
@@ -152,7 +152,7 @@ rtk discover                    # 놓친 절약 기회 발견
 
 기여를 환영합니다! [GitHub](https://github.com/rtk-ai/rtk)에서 issue 또는 PR을 생성해 주세요.
 
-[Discord](https://discord.gg/RySmvNF5kF) 커뮤니티에 참여하세요.
+[Discord](https://discord.gg/pvHdzAec) 커뮤니티에 참여하세요.
 
 ## 라이선스
 
